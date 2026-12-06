@@ -8205,6 +8205,19 @@ impl RouterEngine {
         self.inner.enqueue_push(location).map_err(map_push_error)
     }
 
+    #[doc(hidden)]
+    pub fn enqueue_preview(
+        &mut self,
+        location: RouteLocation,
+    ) -> Result<NavigationRequestId, IntegrationError> {
+        self.inner.enqueue_preview(location).map_err(map_push_error)
+    }
+
+    #[doc(hidden)]
+    pub fn cancel_queued_preview(&mut self, request: NavigationRequestId) -> bool {
+        self.inner.cancel_queued_preview(request)
+    }
+
     pub fn replace(
         &mut self,
         location: RouteLocation,
@@ -10515,6 +10528,38 @@ impl RouterEngine {
     pub fn inspect_commit_identity(&self, ticket: &CommitTicket) -> Result<(), IntegrationError> {
         self.inner
             .inspect_commit_identity(&ticket.inner)
+            .map_err(map_commit_error)
+    }
+
+    #[doc(hidden)]
+    pub fn park_ready_navigation(
+        &mut self,
+        ticket: CommitTicket,
+    ) -> Result<NavigationRequestId, (CommitTicket, IntegrationError)> {
+        self.inner
+            .park_ready_navigation(ticket.inner)
+            .map_err(|(inner, error)| (CommitTicket { inner }, map_commit_error(error)))
+    }
+
+    #[doc(hidden)]
+    pub fn resume_parked_navigation(
+        &mut self,
+        request: NavigationRequestId,
+    ) -> Result<CommitTicket, IntegrationError> {
+        self.inner
+            .resume_parked_navigation(request)
+            .map(|inner| CommitTicket { inner })
+            .map_err(map_commit_error)
+    }
+
+    #[doc(hidden)]
+    pub fn discard_parked_navigation(
+        &mut self,
+        request: NavigationRequestId,
+    ) -> Result<FailureCleanupRequest, IntegrationError> {
+        self.inner
+            .discard_parked_navigation(request)
+            .map(|inner| FailureCleanupRequest { inner })
             .map_err(map_commit_error)
     }
 

@@ -25,6 +25,7 @@ pub enum NavigationFailureKind {
     AuthorityLost,
     RecoveryFailed,
     BackTargetUnavailable,
+    Cancelled,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -60,6 +61,7 @@ pub enum NavigationPhase {
     ApplyingFrame(usize),
     RegisteringOutlets(usize),
     ReadyToSwitch,
+    PreviewReady,
     Recovering,
     CleanupPending,
     PostCommitCleanup,
@@ -89,6 +91,7 @@ pub(crate) struct NavigationRequestRecord {
     status: RequestStatus,
     trace: NavigationTraceLog,
     diagnostics: Vec<DiagnosticEvent>,
+    pub(crate) preview: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,6 +117,7 @@ impl NavigationRequestRecord {
             status: RequestStatus::Queued,
             trace: NavigationTraceLog::new(),
             diagnostics: Vec::new(),
+            preview: false,
         }
     }
 
@@ -128,6 +132,7 @@ impl NavigationRequestRecord {
             status: RequestStatus::Queued,
             trace: NavigationTraceLog::new(),
             diagnostics: Vec::new(),
+            preview: false,
         }
     }
 

@@ -1272,7 +1272,12 @@ impl RetainedBoundaryProof {
                 return false;
             }
             if self.native_root.is_none() || entity.entity == self.shell {
-                if world.get::<Visibility>(entity.entity) != Some(&Visibility::Hidden)
+                let visibility = if crate::transition::is_preview_surface(world, &entity.claim) {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                };
+                if world.get::<Visibility>(entity.entity) != Some(&visibility)
                     || world.get::<Pickable>(entity.entity) != Some(&Pickable::IGNORE)
                     || !world
                         .get::<RouterInputBarrier>(entity.entity)
@@ -4710,6 +4715,8 @@ fn mount_slot_children_are_acceptable_with_observation(
                 }
                 continue;
             }
+            let parked =
+                crate::navigation::previews::parked_shell_at(world, slot_entity, &record.claim());
             if !frame_version_matches_mount(&frame.mount, mount_owner, child_frame)
                 || (child == frame.shell && child_frame != &frame.frame)
                 || (child != frame.shell && child_frame == &frame.frame)
@@ -4722,7 +4729,8 @@ fn mount_slot_children_are_acceptable_with_observation(
                             manifest_contains_expected(world, child, record.manifest())
                         }
                     }
-                } else if frame.mount.allows_existing_shell(&record.claim())
+                } else if parked
+                    || frame.mount.allows_existing_shell(&record.claim())
                     || entering_shells.iter().any(|claim| *claim == record.claim())
                     || observed_leaving_shells
                         .iter()
@@ -4753,8 +4761,16 @@ fn mount_slot_children_are_acceptable_with_observation(
                     }
                 }
                 EntityLifecycle::PreparedInert => {
-                    prepared_shells += 1;
-                    if world.get::<Visibility>(child) != Some(&Visibility::Hidden) {
+                    if !parked {
+                        prepared_shells += 1;
+                    }
+                    let visibility =
+                        if crate::transition::is_preview_surface(world, &record.claim()) {
+                            Visibility::Visible
+                        } else {
+                            Visibility::Hidden
+                        };
+                    if world.get::<Visibility>(child) != Some(&visibility) {
                         return false;
                     }
                 }

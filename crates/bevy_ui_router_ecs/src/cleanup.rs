@@ -4547,6 +4547,38 @@ impl<'a> FailedPreparedTopology<'a> {
         if attached {
             children_before.push(frame.shell());
         }
+        // Siblings prepared later can share this mount. Their parked owner
+        // must still hold the exact claim before the cleanup can preserve them.
+        if let Some(actual) = world.get::<Children>(mount_slot) {
+            let registry = world.resource::<RouteEntityRegistry>();
+            let additional_are_parked = actual
+                .iter()
+                .copied()
+                .filter(|child| !children_before.contains(child))
+                .all(|child| {
+                    registry.record(child).is_some_and(|record| {
+                        crate::navigation::previews::parked_shell_at(
+                            world,
+                            mount_slot,
+                            &record.claim(),
+                        )
+                    })
+                });
+            if additional_are_parked
+                && actual
+                    .iter()
+                    .copied()
+                    .filter(|child| children_before.contains(child))
+                    .eq(children_before.iter().copied())
+            {
+                children_before = actual.iter().copied().collect();
+            }
+        }
+        let children_after = children_before
+            .iter()
+            .copied()
+            .filter(|child| *child != frame.shell())
+            .collect();
         Ok(Some(CleanupMountParentCandidate {
             physical: mount_slot,
             binding: CleanupParentBinding::Structural {
@@ -4568,7 +4600,7 @@ impl<'a> FailedPreparedTopology<'a> {
             removed_child: frame.shell(),
             removed_child_was_attached: attached,
             children_before,
-            children_after: frame.prior_mount_children().to_vec(),
+            children_after,
         }))
     }
 

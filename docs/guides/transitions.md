@@ -4,6 +4,12 @@ English | [简体中文](transitions.zh-CN.md)
 
 Animate page changes in an existing Bevy UI application. Router manages how long entering and leaving pages remain available; your application chooses effects, durations, and easing. Start with the Tween adapter below, or connect an existing animation system with the custom driver later on this page.
 
+## Interactive previews
+
+Use `RouterNavigation::preview` to stage a destination while the published page remains active. Read its entering and leaving targets with `preview_context`. Enable a candidate with `set_preview_visible` and wait for `preview_is_visible` before positioning its outermost surfaces. The router keeps candidate input and focus inactive. Prepare authored content for display while leaving route-activation work on the existing current-route path.
+
+Keep only the candidates the gesture needs. Call `commit_preview` for the selected request to publish it and record one Push. Its regular transition driver still receives the actual publication. Use `cancel_preview` to remove a candidate without changing history. Ordinary navigation supersedes outstanding previews. A destination that reuses the entire current branch has no independent preview surface.
+
 ## 1. Add the dependency and plugin
 
 Enable `tween` on your existing `bevy_ui_router` dependency: `features = ["bsn", "tween"]`. Then add:

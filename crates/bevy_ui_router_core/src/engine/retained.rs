@@ -1249,6 +1249,7 @@ impl RouterEngine {
                 .map(RetainedRegistryEntry::projection)
                 .find(|hit| {
                     hit.host() == host
+                        && !self.retained_used_by_preview(hit.frame())
                         && hit.frame().router_identity() == self.router
                         && hit.frame().origin() == &FrameOrigin::MatchedRoute(matched.route())
                         && hit.parent() == parent

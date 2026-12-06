@@ -269,6 +269,161 @@ fn settle(app: &mut App) {
     }
 }
 
+#[test]
+fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
+    let (mut app, router, _, _, _) = fixture_with_retention(false, true, false, 3, false);
+    app.world_mut()
+        .resource_mut::<RouterNavigation>()
+        .push(router, RouteLocation::new("/child/1"))
+        .unwrap();
+    settle(&mut app);
+    let navigation = app.world().resource::<RouterNavigation>();
+    let history = navigation.entries[0].engine.snapshot().history().clone();
+    let active = navigation.entries[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .last_frame()
+        .unwrap();
+    let active_slot = active.mount_binding().slot();
+    assert_eq!(
+        app.world().get::<Visibility>(active_slot),
+        Some(&Visibility::Visible)
+    );
+
+    let mut candidates = Vec::new();
+    for path in ["/child/2", "/child/3"] {
+        let request = app
+            .world_mut()
+            .resource_mut::<RouterNavigation>()
+            .preview(router, RouteLocation::new(path))
+            .unwrap();
+        settle(&mut app);
+        assert_eq!(
+            app.world().get::<Visibility>(active_slot),
+            Some(&Visibility::Visible),
+            "staged {path}"
+        );
+        let nav = app.world().resource::<RouterNavigation>();
+        let context = nav.preview_context(router, request).unwrap_or_else(|| {
+            panic!(
+                "{path} not staged: {:?}",
+                nav.entries[0].engine.request(request).unwrap().status()
+            )
+        });
+        let page = context
+            .entering()
+            .iter()
+            .find(|target| target.is_outermost())
+            .unwrap();
+        candidates.push((request, page.surface(), page.content()));
+        app.world_mut()
+            .resource_mut::<RouterNavigation>()
+            .set_preview_visible(router, request, true);
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(active_slot),
+            Some(&Visibility::Visible),
+            "showing {path}"
+        );
+        assert!(
+            app.world()
+                .resource::<RouterNavigation>()
+                .preview_is_visible(router, request)
+        );
+    }
+    let [(loser, loser_surface, _), (winner, winner_surface, content)] = candidates.as_slice()
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        app.world().resource::<RouterNavigation>().entries[0]
+            .engine
+            .snapshot()
+            .history(),
+        &history
+    );
+    for (_, surface, content) in &candidates {
+        assert_eq!(
+            app.world().get::<Visibility>(*surface),
+            Some(&Visibility::Visible)
+        );
+        let gate = app.world().resource::<crate::input::RouterInputGate>();
+        assert!(!gate.allows_pointer(*content));
+        assert!(!gate.allows_keyboard(*content));
+    }
+
+    assert!(
+        app.world_mut()
+            .resource_mut::<RouterNavigation>()
+            .commit_preview(router, *winner)
+    );
+    settle(&mut app);
+    let engine = &app.world().resource::<RouterNavigation>().entries[0].engine;
+    assert_eq!(
+        engine.active().location().map(RouteLocation::path),
+        Some("/child/3"),
+        "winner={:?} loser={:?} diagnostics={:?}",
+        engine
+            .request(*winner)
+            .map(|request| request.status().clone()),
+        engine
+            .request(*loser)
+            .map(|request| request.status().clone()),
+        engine.router_diagnostics()
+    );
+    assert_eq!(engine.history().len(), history.entries().len() + 1);
+    assert_eq!(
+        engine.request(*winner).unwrap().status(),
+        &RequestStatus::Succeeded
+    );
+    assert!(
+        matches!(engine.request(*loser).unwrap().status(), RequestStatus::Failed(failure) if failure.kind() == NavigationFailureKind::Cancelled)
+    );
+    assert!(app.world().get_entity(*loser_surface).is_err());
+    assert_eq!(
+        app.world().get::<Visibility>(*winner_surface),
+        Some(&Visibility::Visible)
+    );
+    assert!(app.world().get_entity(*content).is_ok());
+
+    let retained = app
+        .world_mut()
+        .resource_mut::<RouterNavigation>()
+        .preview(router, RouteLocation::new("/child/1"))
+        .unwrap();
+    settle(&mut app);
+    let retained_surface = app
+        .world()
+        .resource::<RouterNavigation>()
+        .preview_context(router, retained)
+        .unwrap()
+        .entering()[0]
+        .surface();
+    app.world_mut()
+        .resource_mut::<RouterNavigation>()
+        .set_preview_visible(router, retained, true);
+    app.update();
+    assert_eq!(
+        app.world().get::<Visibility>(retained_surface),
+        Some(&Visibility::Visible)
+    );
+    app.world_mut()
+        .resource_mut::<RouterNavigation>()
+        .cancel_preview(router, retained);
+    settle(&mut app);
+    let engine = &app.world().resource::<RouterNavigation>().entries[0].engine;
+    assert_eq!(
+        engine.active().location().map(RouteLocation::path),
+        Some("/child/3")
+    );
+    assert_eq!(engine.history().len(), history.entries().len() + 1);
+    assert_eq!(
+        app.world().get::<Visibility>(retained_surface),
+        Some(&Visibility::Hidden)
+    );
+}
+
 #[derive(Component, Clone, Default)]
 struct AppCleanupNotice;
 

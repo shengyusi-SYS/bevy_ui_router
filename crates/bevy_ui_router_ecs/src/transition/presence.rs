@@ -64,26 +64,25 @@ pub(crate) fn release_transition_presence(world: &mut World, id: &RouteTransitio
 /// exist. Session termination alone is insufficient, and this creates no
 /// cleanup receipt or ownership disposition.
 pub(crate) fn reap_absent_presence(world: &mut World) {
-    if !world.contains_resource::<ExitPresence>() {
-        return;
-    }
-    let changed = world.resource_scope(
-        |world, mut presence: bevy_ecs::change_detection::Mut<ExitPresence>| {
-            let mut changed = false;
-            for (_, slot) in &mut presence.routers {
-                if slot.as_ref().is_some_and(|(_, claims)| {
-                    claims
-                        .iter()
-                        .all(|claim| world.get_entity(claim.entity()).is_err())
-                }) {
-                    *slot = None;
-                    changed = true;
+    let previews_changed = super::preview::reap_unrestored_presence(world);
+    let exits_changed = world.contains_resource::<ExitPresence>()
+        && world.resource_scope(
+            |world, mut presence: bevy_ecs::change_detection::Mut<ExitPresence>| {
+                let mut changed = false;
+                for (_, slot) in &mut presence.routers {
+                    if slot.as_ref().is_some_and(|(_, claims)| {
+                        claims
+                            .iter()
+                            .all(|claim| world.get_entity(claim.entity()).is_err())
+                    }) {
+                        *slot = None;
+                        changed = true;
+                    }
                 }
-            }
-            changed
-        },
-    );
-    if changed {
+                changed
+            },
+        );
+    if previews_changed || exits_changed {
         update_input_hint(world);
     }
 }
@@ -103,8 +102,8 @@ pub(crate) fn holds_visible_claim(world: &World, claim: &ExactRegistryClaim) -> 
             .is_some_and(|record| record.matches_claim(claim))
 }
 
-fn update_input_hint(world: &mut World) {
-    let held = world
+pub(super) fn update_input_hint(world: &mut World) {
+    let held_exit = world
         .get_resource::<ExitPresence>()
         .is_some_and(|presence| {
             presence
@@ -112,7 +111,8 @@ fn update_input_hint(world: &mut World) {
                 .iter()
                 .any(|(_, slot)| slot.as_ref().is_some_and(|(_, claims)| !claims.is_empty()))
         });
+    let held_preview = super::preview::has_input_presence(world);
     if let Some(mut projection) = world.get_resource_mut::<NativeUiInputProjection>() {
-        projection.set_presence(held);
+        projection.set_presence(held_exit || held_preview);
     }
 }

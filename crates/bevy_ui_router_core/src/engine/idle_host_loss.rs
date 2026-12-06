@@ -85,6 +85,7 @@ pub enum IdleHostLossErrorKind {
 impl RouterEngine {
     pub(crate) fn idle_host_loss_eligible(&self) -> bool {
         self.pending_idle_host_loss.is_none()
+            && self.parked_previews.is_empty()
             && self
                 .retained_leaves
                 .iter()

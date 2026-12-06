@@ -8934,6 +8934,8 @@ fn vacant_back_capacity_entry(handle: RouterHandle) -> RouterEntry {
         pending_host_admission_failure: None,
         pending_host_confirmation: None,
         pending_commit: None,
+        previews: previews::PreviewWork::default(),
+        preview_cleanup: None,
         pending_frame_drive: None,
         #[cfg(feature = "bsn")]
         native_residuals: Vec::new(),

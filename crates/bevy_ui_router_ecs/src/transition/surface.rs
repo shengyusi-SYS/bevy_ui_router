@@ -1,15 +1,17 @@
 //! Frozen presentation surfaces and their exact restoration write set.
 
+use bevy_camera::visibility::Visibility;
 use bevy_ecs::{
     entity::Entity,
     hierarchy::{ChildOf, Children},
     world::World,
 };
-use bevy_ui::{Display, Node, UiTransform, ZIndex};
+use bevy_picking::Pickable;
+use bevy_ui::{Display, Node, PositionType, UiTransform, Val, ZIndex};
 use bevy_ui_router_core::frame::RouteFrameVersion;
 
 use crate::{
-    components::RouteOwnershipSeal,
+    components::{RouteOwnershipSeal, RouterInputBarrier},
     presentation::{FrameLifecycle, FrameShell},
     registry::{
         EntityLifecycle, EntityOwner, ExactRegistryClaim, RegistryOwner, RouteEntityRegistry,
@@ -29,6 +31,7 @@ pub(crate) enum TransitionTargetRole {
 
 /// The current expectation is frozen before application preparation; the
 /// publication plan supplies the independent published expectation later.
+#[derive(Clone)]
 pub(crate) struct TransitionSurfaceBinding {
     target: RouteTransitionTarget,
     role: TransitionTargetRole,
@@ -58,10 +61,100 @@ struct SurfaceBaseline {
     z_index: ZIndex,
 }
 
+impl SurfaceBaseline {
+    fn restore(&self, world: &mut World, entity: Entity, keep_display: bool) {
+        let mut node = world.get_mut::<Node>(entity).unwrap();
+        let display = node.display;
+        *node = self.node.clone();
+        if keep_display {
+            node.display = display;
+        }
+        *world.get_mut::<UiTransform>(entity).unwrap() = self.transform;
+        *world.get_mut::<ZIndex>(entity).unwrap() = self.z_index;
+    }
+}
+
 pub(super) struct SessionSurface {
     binding: TransitionSurfaceBinding,
     baseline: SurfaceBaseline,
     topology: SurfaceTopology,
+}
+
+impl SessionSurface {
+    pub(super) fn is_entering(&self) -> bool {
+        self.binding.role == TransitionTargetRole::Entering
+    }
+
+    pub(super) fn current_claim(&self) -> &ExactRegistryClaim {
+        &self.binding.current
+    }
+
+    pub(super) fn target(&self) -> &RouteTransitionTarget {
+        &self.binding.target
+    }
+
+    pub(super) fn can_show_preview(&self, world: &World) -> bool {
+        let entity = self.target().surface();
+        self.is_entering()
+            && matches!(
+                self.current_claim().lifecycle(),
+                EntityLifecycle::PreparedInert | EntityLifecycle::Retained
+            )
+            && self.baseline.node.display == Display::None
+            && world.get::<Visibility>(entity) == Some(&Visibility::Hidden)
+            && self.preview_input_is_inert(world)
+    }
+
+    pub(super) fn show_preview(&self, world: &mut World) {
+        let target = self.target();
+        let mut node = world.get_mut::<Node>(target.surface()).unwrap();
+        node.display = Display::Flex;
+        if target.is_outermost() {
+            // Overlap the active page without changing sibling layout. Nested
+            // entering shells retain the flow of their authored parent outlet.
+            node.position_type = PositionType::Absolute;
+            node.left = Val::Px(0.0);
+            node.top = Val::Px(0.0);
+        }
+        *world.get_mut::<Visibility>(target.surface()).unwrap() = Visibility::Visible;
+    }
+
+    pub(super) fn preview_is_displayed(&self, world: &World) -> bool {
+        self.can_restore_preview(world)
+            && world
+                .get::<Node>(self.target().surface())
+                .is_some_and(|node| node.display == Display::Flex)
+            && world.get::<Visibility>(self.target().surface()) == Some(&Visibility::Visible)
+            && self.preview_input_is_inert(world)
+    }
+
+    pub(super) fn restore_preview(&self, world: &mut World) -> bool {
+        if !self.can_restore_preview(world) {
+            return false;
+        }
+        let entity = self.target().surface();
+        self.baseline.restore(world, entity, false);
+        // This was validated as the exact starting value at admission.
+        *world.get_mut::<Visibility>(entity).unwrap() = Visibility::Hidden;
+        true
+    }
+
+    fn can_restore_preview(&self, world: &World) -> bool {
+        let entity = self.target().surface();
+        claim_is_current(world, self.current_claim(), &self.topology)
+            && world.get::<Node>(entity).is_some()
+            && world.get::<UiTransform>(entity).is_some()
+            && world.get::<ZIndex>(entity).is_some()
+            && world.get::<Visibility>(entity).is_some()
+    }
+
+    fn preview_input_is_inert(&self, world: &World) -> bool {
+        let entity = self.target().surface();
+        world.get::<Pickable>(entity) == Some(&Pickable::IGNORE)
+            && world
+                .get::<RouterInputBarrier>(entity)
+                .is_some_and(RouterInputBarrier::denies_all)
+    }
 }
 
 /// Only the edges bounding this module's write set are frozen. Content below
@@ -100,6 +193,9 @@ pub(crate) fn transition_surface_display(
     shell: Entity,
     lifecycle: EntityLifecycle,
 ) -> Option<Display> {
+    if super::preview::preview_surface_is_displayed(world, frame, shell, lifecycle) {
+        return Some(Display::Flex);
+    }
     let runtime = world.get_resource::<RouteTransitionRuntime>()?;
     for session in runtime.sessions() {
         for surface in &session.surfaces {
@@ -337,14 +433,7 @@ pub(super) fn restore_surfaces(
     for (entity, baseline) in values {
         // Existing-component value writes do not run structural hooks. In
         // particular, the PreparedInert baseline must not hide a published page.
-        {
-            let mut node = world.get_mut::<Node>(entity).unwrap();
-            let display = node.display;
-            *node = baseline.node;
-            node.display = display;
-        }
-        *world.get_mut::<UiTransform>(entity).unwrap() = baseline.transform;
-        *world.get_mut::<ZIndex>(entity).unwrap() = baseline.z_index;
+        baseline.restore(world, entity, true);
     }
     if drift.is_empty() {
         Ok(())

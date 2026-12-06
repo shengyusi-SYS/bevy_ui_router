@@ -17,6 +17,7 @@ use bevy_ui_router_core::{
 use crate::app_ext::RouterHandle;
 
 mod presence;
+mod preview;
 mod session;
 mod surface;
 #[cfg(feature = "tween")]
@@ -25,6 +26,7 @@ pub(crate) use presence::{
     holds_visible_claim, reap_absent_presence, release_transition_presence,
     seal_transition_presence,
 };
+pub(crate) use preview::{PreviewSurfaceOwner, hide_preview, is_preview_surface, show_preview};
 pub(crate) use session::*;
 pub(crate) use surface::{
     TransitionSurfaceBinding, TransitionTargetRole, transition_surface_display,

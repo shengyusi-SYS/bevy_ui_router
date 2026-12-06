@@ -891,7 +891,7 @@ fn validate_committed_branch_with_entering_and_observe<'w>(
                 None,
             )
         } else {
-            let entering_shells = entering
+            let mut entering_shells = entering
                 .into_iter()
                 .flat_map(|payload| payload.frames())
                 .filter_map(|entering| entering.sealed_reconciliation_entering_shell_for(frame))
@@ -900,6 +900,13 @@ fn validate_committed_branch_with_entering_and_observe<'w>(
             if entering_shells.len() > 1 {
                 return Err(FrameLocalError::OwnershipDrift(frame.shell()));
             }
+            entering_shells.extend(
+                crate::navigation::previews::parked_shell_claims(
+                    world,
+                    frame.mount_binding().slot(),
+                )
+                .cloned(),
+            );
             #[cfg(feature = "bsn")]
             let (valid, native_local) = if let Some(observation) =
                 observation.filter(|_| native_focus.is_some() && frame.native_root().is_some())
@@ -1548,6 +1555,7 @@ fn collect_child_slot_foreign_focus(
             if sealed_entering_shells
                 .iter()
                 .any(|claim| claim.entity() == entity && *claim == record.claim())
+                || crate::navigation::previews::parked_shell_at(world, slot, &record.claim())
             {
                 continue;
             }

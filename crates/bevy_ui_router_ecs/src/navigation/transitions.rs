@@ -212,7 +212,7 @@ pub(super) fn settle_application_transitions(world: &mut World) {
     }
 }
 
-fn capture_targets(
+pub(super) fn capture_targets(
     world: &World,
     handle: RouterHandle,
 ) -> Option<(RouteTransitionContext, Vec<TransitionSurfaceBinding>)> {

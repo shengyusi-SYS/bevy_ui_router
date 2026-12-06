@@ -4,6 +4,12 @@
 
 给已有的 Bevy UI 页面加上切换动画。Router 负责让进入、退出页面在合适的时间存在，应用决定效果、时长和缓动。下面先使用 Tween 适配；已有动画系统可以直接接入后半部分的自定义驱动器。
 
+## 交互预览
+
+用 `RouterNavigation::preview` 准备候选路由，现有页面仍保持激活。通过 `preview_context` 读取进出页面，在调用 `set_preview_visible` 且 `preview_is_visible` 返回真后移动最外层表面。Router 隔离候选页面的输入和焦点。应用可先准备显示所需的内容，继续沿当前路由入口触发激活后的工作。
+
+只保留当前手势需要的候选。调用 `commit_preview` 发布选中的候选并记录一次 Push，继续走常规过渡驱动。调用 `cancel_preview` 会释放候选并保持导航历史。普通导航会取代现有预览。与当前页面完全共用一个分支的目标没有独立预览表面。
+
 ## 1. 添加依赖和插件
 
 在现有 `bevy_ui_router` 依赖上启用 `tween`，即 `features = ["bsn", "tween"]`，并添加：

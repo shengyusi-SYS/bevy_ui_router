@@ -7025,6 +7025,111 @@ fn rejected_manifest_does_not_consume_the_single_commit_ticket() {
 }
 
 #[test]
+fn two_prepared_candidates_can_cancel_one_and_publish_the_other() {
+    let mut engine = confirmed_engine();
+    let original = RouteLocation::new("/");
+    settle_push(&mut engine, original.clone());
+    let history = engine.snapshot().history().clone();
+    let active = engine.active().frames().to_vec();
+
+    let replacement = RouteLocation::new("/").with_search("value=preview");
+    let request = engine.replace(replacement).unwrap();
+    engine.collect();
+    let Some(EngineAction::FrameTask(task)) = engine.action() else {
+        panic!("candidate must allocate a distinct frame");
+    };
+    let candidate = task.frame().clone();
+    let ticket = engine.report_applied(task).unwrap();
+    let Ok(discard) = engine.park_ready_navigation(ticket) else {
+        panic!("the first request is ready to park");
+    };
+    assert_eq!(
+        engine.request(discard).unwrap().status(),
+        &RequestStatus::Running(NavigationPhase::PreviewReady)
+    );
+
+    let target = RouteLocation::new("/").with_search("value=selected");
+    let winner = engine.push(target.clone()).unwrap();
+    engine.collect();
+    let Some(EngineAction::FrameTask(task)) = engine.action() else {
+        panic!("the second candidate uses the available staging lane");
+    };
+    let winner_frame = task.frame().clone();
+    let ticket = engine.report_applied(task).unwrap();
+    let Ok(publish) = engine.park_ready_navigation(ticket) else {
+        panic!("the second request is ready to park");
+    };
+
+    let Ok(cleanup) = engine.discard_parked_navigation(discard) else {
+        panic!("the unpublished request should cancel");
+    };
+    assert_eq!(cleanup.logical_roots(), std::slice::from_ref(&candidate));
+    let cleanup = engine
+        .prepare_failure_cleanup(cleanup, CleanupManifest::new(vec![candidate], 181, 1))
+        .unwrap();
+    engine.complete_cleanup(cleanup.complete(191, 1)).unwrap();
+
+    assert!(matches!(
+        engine.request(request).unwrap().status(),
+        RequestStatus::Failed(error) if error.kind() == NavigationFailureKind::Cancelled
+    ));
+    assert_eq!(engine.snapshot().history(), &history);
+    assert_eq!(engine.active().frames(), active);
+    assert_eq!(engine.active().location(), Some(&original));
+    assert!(engine.action().is_none());
+
+    let Ok(ticket) = engine.resume_parked_navigation(publish) else {
+        panic!("cancelling the first candidate preserved the source of the second");
+    };
+    assert_eq!(ticket.request(), winner);
+    let prepared = engine
+        .prepare_commit(&ticket, CleanupManifest::new(active, 199, 1))
+        .unwrap();
+    let cleanup = prepared.cleanup().clone();
+    engine
+        .validate_publication(prepared)
+        .unwrap()
+        .publish(|| {});
+    engine.complete_cleanup(cleanup.complete(203, 1)).unwrap();
+    assert_eq!(engine.active().location(), Some(&target));
+    assert_eq!(engine.active().frames(), &[winner_frame]);
+    assert_eq!(engine.history().len(), 2);
+}
+
+#[test]
+fn source_change_rejects_parked_publication_but_allows_candidate_cleanup() {
+    let mut engine = confirmed_engine();
+    settle_push(&mut engine, RouteLocation::new("/"));
+
+    let candidate = RouteLocation::new("/").with_search("value=candidate");
+    let request = engine.push(candidate).unwrap();
+    engine.collect();
+    let Some(EngineAction::FrameTask(task)) = engine.action() else {
+        panic!("candidate frame expected");
+    };
+    let frame = task.frame().clone();
+    let ticket = engine.report_applied(task).unwrap();
+    assert!(matches!(engine.park_ready_navigation(ticket), Ok(id) if id == request));
+
+    let externally_selected = RouteLocation::new("/").with_search("value=actual");
+    settle_changed_history_push(&mut engine, externally_selected.clone());
+    let history = engine.snapshot().history().clone();
+    assert!(matches!(
+        engine.resume_parked_navigation(request),
+        Err(IntegrationError::Stale)
+    ));
+
+    let cleanup = engine.discard_parked_navigation(request).unwrap();
+    assert_eq!(cleanup.logical_roots(), std::slice::from_ref(&frame));
+    let cleanup = engine
+        .prepare_failure_cleanup(cleanup, CleanupManifest::new(vec![frame], 181, 1))
+        .unwrap();
+    engine.complete_cleanup(cleanup.complete(191, 1)).unwrap();
+    assert_eq!(engine.snapshot().history(), &history);
+    assert_eq!(engine.active().location(), Some(&externally_selected));
+}
+
+#[test]
 fn queued_push_has_no_lifecycle_action_until_collect() {
     let (mut engine, grant) = ready_engine();
     engine.confirm_host(grant);

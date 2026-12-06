@@ -2215,6 +2215,8 @@ pub(crate) struct RouterEntry {
     pending_host_admission_failure: Option<HostAdmissionFailureHolder>,
     pending_host_confirmation: Option<PendingHostConfirmation>,
     pending_commit: Option<PendingCommit>,
+    previews: previews::PreviewWork,
+    preview_cleanup: Option<NavigationRequestId>,
     pending_frame_drive: Option<PendingFrameDrive>,
     #[cfg(feature = "bsn")]
     native_residuals: Vec<crate::presentation::native_failure::NativeTerminalResidual>,
@@ -5918,6 +5920,8 @@ impl RouterNavigation {
             pending_host_admission_failure: None,
             pending_host_confirmation: None,
             pending_commit: None,
+            previews: previews::PreviewWork::default(),
+            preview_cleanup: None,
             pending_frame_drive: None,
             #[cfg(feature = "bsn")]
             native_residuals: Vec::new(),
@@ -6023,6 +6027,7 @@ impl RouterNavigation {
             .engine
             .push(location)
             .map_err(map_navigation_enqueue_error)?;
+        entry.previews.cancel_all();
         entry.requests.push(request);
         entry.initial = None;
         Ok(request)
@@ -6054,6 +6059,7 @@ impl RouterNavigation {
             .engine
             .replace(location)
             .map_err(map_navigation_enqueue_error)?;
+        entry.previews.cancel_all();
         entry.requests.push(request);
         entry.initial = None;
         Ok(request)
@@ -6182,6 +6188,7 @@ impl RouterNavigation {
             let bound = BoundBackCapacityReservation::bind(request, permit, execution);
             entry.back_capacity_reservations.push((request, bound));
             entry.requests.push(request);
+            entry.previews.cancel_all();
             entry.initial = None;
             Ok(request)
         })();
@@ -6466,6 +6473,7 @@ impl HostObservationDelivery {
 }
 
 pub(crate) fn observe_authority_system(world: &mut World) {
+    previews::advance(world);
     // Application writers end before the existing authority pipeline can
     // retire an entering page. Held exits use their own original owner below.
     if world.contains_resource::<crate::transition::RouteTransitionRuntime>() {
@@ -7690,7 +7698,8 @@ fn collect_navigation(navigation: &mut RouterNavigation) {
         }
     }
     for entry in &mut navigation.entries {
-        if entry.retained_miss_cleanup.is_none()
+        if entry.previews.can_collect()
+            && entry.retained_miss_cleanup.is_none()
             && entry.pending_back_resolution_action.is_none()
             && entry.pending_bound_back_resolution.is_none()
             && entry.pending_back_target_execution.is_none()
@@ -15676,6 +15685,9 @@ pub(crate) fn commit_presentation_system(world: &mut World) {
         .map(|entry| entry.handle)
         .collect::<Vec<_>>();
     for handle in handles {
+        if previews::park_ready(world, handle) {
+            continue;
+        }
         let _ = transitions::prepare_application_transition(world, handle);
         let work = world.resource_scope(
             |world, mut navigation: bevy_ecs::change_detection::Mut<RouterNavigation>| {
@@ -16229,6 +16241,7 @@ use post_commit::{
 pub(crate) mod deferred_exit;
 pub(crate) mod deferred_exit_authority;
 mod normal_publication;
+pub(crate) mod previews;
 pub(crate) mod publication;
 mod retained_miss;
 mod transitions;
@@ -19846,9 +19859,9 @@ pub(crate) fn settle_cleanup_system(world: &mut World) {
                 deferred_exit_authority::drive_deferred_exit_authority(world, handle);
             }
         }
-        crate::transition::reap_absent_presence(world);
         transitions::settle_application_transitions(world);
     }
+    crate::transition::reap_absent_presence(world);
     if world
         .resource::<RouterNavigation>()
         .entries

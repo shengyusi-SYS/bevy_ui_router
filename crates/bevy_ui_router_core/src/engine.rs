@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 pub(crate) mod exit;
 pub(crate) mod idle_host_loss;
 pub(crate) mod instances;
+pub(crate) mod preview;
 pub(crate) mod retained;
 
 use exit::{CommitSettlementBinding, CoreExitProjection};
@@ -426,6 +427,7 @@ enum PendingFailureKind {
     Mount(MountRejectionKind),
     MountIssue,
     AuthorityLost,
+    Cancelled,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -4358,6 +4360,7 @@ pub(crate) struct RouterEngine {
     highest_issued: Option<u64>,
     queue: VecDeque<QueuedNavigation>,
     current: Option<CurrentWork>,
+    parked_previews: Vec<preview::ParkedNavigation>,
     pending_no_target_back: Option<PendingNoTargetBack>,
     current_history_capability: Option<HistoryCommitCapability>,
     pending_history_preparation_error: Option<HistoryPreparationError>,
@@ -4419,6 +4422,7 @@ impl RouterEngine {
             highest_issued: None,
             queue: VecDeque::new(),
             current: None,
+            parked_previews: Vec::new(),
             pending_no_target_back: None,
             current_history_capability: None,
             pending_history_preparation_error: None,
@@ -12570,6 +12574,7 @@ impl RouterEngine {
             }
             FailureCleanupContinuationOwner::Terminal
             | FailureCleanupContinuationOwner::TerminalRecoveryFailed(_) => {
+                let cancelled = failure.kind() == NavigationFailureKind::Cancelled;
                 let record = self
                     .record_mut(request)
                     .expect("running record is retained");
@@ -12583,7 +12588,9 @@ impl RouterEngine {
                 self.current = None;
                 self.state.set_request(None);
                 self.retain_terminal_records();
-                self.start_next();
+                if !cancelled {
+                    self.start_next();
+                }
                 FailureCleanupCompletionDisposition::Settled
             }
             FailureCleanupContinuationOwner::AuthoritySettlement => {
@@ -13572,7 +13579,11 @@ impl RouterEngine {
         } else {
             failure
         };
-        let (failure, continuation) = if expected == PendingFailureKind::AuthorityLost {
+        let (failure, continuation) = if expected == PendingFailureKind::AuthorityLost
+            || self.current.as_ref().is_some_and(|current| {
+                self.request(current.identity.request)
+                    .is_some_and(|record| record.preview)
+            }) {
             (failure, FailureCleanupContinuationOwner::Terminal)
         } else if self
             .current
@@ -14612,6 +14623,13 @@ impl RouterEngine {
         request: NavigationRequestId,
         original_failure: NavigationFailure,
     ) -> Option<FrameTaskIdentity> {
+        if self.request(request).is_some_and(|record| record.preview) {
+            self.retire_history_authority();
+            self.current = None;
+            self.action = None;
+            self.fail_reserved_request(request, original_failure);
+            return None;
+        }
         self.current_history_capability = None;
         let matched = self
             .current
@@ -16401,6 +16419,7 @@ fn navigation_phase_digest_parts(phase: &NavigationPhase) -> (u64, u64) {
         NavigationPhase::Recovering => (8, 0),
         NavigationPhase::CleanupPending => (9, 0),
         NavigationPhase::PostCommitCleanup => (10, 0),
+        NavigationPhase::PreviewReady => (11, 0),
     }
 }
 
