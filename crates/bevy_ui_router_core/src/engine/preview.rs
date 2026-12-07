@@ -43,20 +43,44 @@ impl RouterEngine {
         else {
             return false;
         };
-        let Some(record) = self.record_mut(request).filter(|record| record.preview) else {
+        if !self
+            .record_mut(request)
+            .is_some_and(|record| record.preview)
+        {
             return false;
-        };
+        }
+        self.queue.remove(index);
+        self.finish_cancelled_preview(request);
+        true
+    }
+
+    fn finish_cancelled_preview(&mut self, request: NavigationRequestId) {
+        let record = self.record_mut(request).expect("preview owns its request");
         record
             .transition(RequestStatus::Failed(NavigationFailure::new(
                 NavigationFailureKind::Cancelled,
                 "navigation cancelled",
             )))
-            .expect("queued preview is not terminal");
+            .expect("preview is not terminal");
         record
             .append_trace(NavigationTraceEvent::request_terminal())
-            .expect("queued preview trace is open");
-        self.queue.remove(index);
+            .expect("preview trace is open");
         self.retain_terminal_records();
+    }
+
+    pub(crate) fn can_release_parked_preview(&self, request: NavigationRequestId) -> bool {
+        self.parked_preview_index(request).is_ok_and(|index| {
+            self.preview_source().as_ref() == Some(&self.parked_previews[index].source)
+        })
+    }
+
+    /// Settle a parked preview whose isolated physical branch has been released.
+    pub(crate) fn finish_released_preview(&mut self, request: NavigationRequestId) -> bool {
+        let Ok(index) = self.parked_preview_index(request) else {
+            return false;
+        };
+        self.parked_previews.remove(index);
+        self.finish_cancelled_preview(request);
         true
     }
 

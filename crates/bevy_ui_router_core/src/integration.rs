@@ -10553,6 +10553,16 @@ impl RouterEngine {
     }
 
     #[doc(hidden)]
+    pub fn can_release_parked_preview(&self, request: NavigationRequestId) -> bool {
+        self.inner.can_release_parked_preview(request)
+    }
+
+    #[doc(hidden)]
+    pub fn finish_released_preview(&mut self, request: NavigationRequestId) -> bool {
+        self.inner.finish_released_preview(request)
+    }
+
+    #[doc(hidden)]
     pub fn discard_parked_navigation(
         &mut self,
         request: NavigationRequestId,

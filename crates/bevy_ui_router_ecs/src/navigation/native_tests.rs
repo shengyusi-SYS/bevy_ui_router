@@ -357,6 +357,13 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
             .resource_mut::<RouterNavigation>()
             .commit_preview(router, *winner)
     );
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<RouterNavigation>()
+            .is_preview(router, *winner),
+        "ready winner enters publication on the first drive"
+    );
     settle(&mut app);
     let engine = &app.world().resource::<RouterNavigation>().entries[0].engine;
     assert_eq!(
@@ -409,7 +416,7 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
     app.world_mut()
         .resource_mut::<RouterNavigation>()
         .cancel_preview(router, retained);
-    settle(&mut app);
+    app.update();
     let engine = &app.world().resource::<RouterNavigation>().entries[0].engine;
     assert_eq!(
         engine.active().location().map(RouteLocation::path),
@@ -419,6 +426,24 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
     assert_eq!(
         app.world().get::<Visibility>(retained_surface),
         Some(&Visibility::Hidden)
+    );
+    assert!(
+        matches!(engine.request(retained).unwrap().status(), RequestStatus::Failed(failure) if failure.kind() == NavigationFailureKind::Cancelled)
+    );
+    app.world_mut()
+        .resource_mut::<RouterNavigation>()
+        .push(router, RouteLocation::new("/child/1"))
+        .unwrap();
+    settle(&mut app);
+    let engine = &app.world().resource::<RouterNavigation>().entries[0].engine;
+    assert_eq!(
+        engine.active().location().map(RouteLocation::path),
+        Some("/child/1")
+    );
+    assert_eq!(engine.history().len(), history.entries().len() + 2);
+    assert_eq!(
+        app.world().get::<Visibility>(retained_surface),
+        Some(&Visibility::Visible)
     );
 }
 

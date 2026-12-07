@@ -8,7 +8,7 @@ Animate page changes in an existing Bevy UI application. Router manages how long
 
 Use `RouterNavigation::preview` to stage a destination while the published page remains active. Read its entering and leaving targets with `preview_context`. Enable a candidate with `set_preview_visible` and wait for `preview_is_visible` before positioning its outermost surfaces. The router keeps candidate input and focus inactive. Prepare authored content for display while leaving route-activation work on the existing current-route path.
 
-Keep only the candidates the gesture needs. Call `commit_preview` for the selected request to publish it and record one Push. Its regular transition driver still receives the actual publication. Use `cancel_preview` to remove a candidate without changing history. Ordinary navigation supersedes outstanding previews. A destination that reuses the entire current branch has no independent preview surface.
+Keep only the candidates the gesture needs. Call `commit_preview` for the selected request to publish it and record one Push. Its regular transition driver still receives the actual publication. Use `cancel_preview` to remove a candidate without changing history. Ordinary navigation supersedes outstanding previews. Cancelling a displayed candidate restores its inert presentation before disposing of its own branch or returning a borrowed retained instance. A destination that reuses the entire current branch has no independent preview surface.
 
 ## 1. Add the dependency and plugin
 

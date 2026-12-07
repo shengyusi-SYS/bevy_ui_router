@@ -6,6 +6,8 @@ use crate::transition::{
 };
 use bevy_ui_router_core::request::RequestStatus;
 
+mod release;
+
 #[derive(Default)]
 pub(super) struct PreviewWork {
     candidates: Vec<Candidate>,
@@ -23,6 +25,7 @@ struct PreparedPreview {
     pending: PendingCommit,
     view: Option<(RouteTransitionContext, Vec<TransitionSurfaceBinding>)>,
     presentation: Option<PreviewSurfaceOwner>,
+    restore_failed: bool,
 }
 
 /// Exact sibling claims owned by a parked candidate. Kept apart from the
@@ -302,6 +305,7 @@ pub(super) fn park_ready(world: &mut World, handle: RouterHandle) -> bool {
                 pending,
                 view,
                 presentation: None,
+                restore_failed: false,
             });
         },
     );
@@ -376,7 +380,8 @@ pub(super) fn advance(world: &mut World) {
                             Err(_) => candidate.cancelled = true,
                         }
                     } else if !visible && let Some(owner) = prepared.presentation.take() {
-                        let _ = transition::hide_preview(world, owner);
+                        prepared.restore_failed = transition::hide_preview(world, owner).is_err();
+                        candidate.cancelled |= prepared.restore_failed;
                     }
                 }
                 resolve_ready(world, entry);
@@ -391,6 +396,35 @@ fn resolve_ready(world: &mut World, entry: &mut RouterEntry) {
         || entry.cleanup_ledger.is_some()
     {
         return;
+    }
+    let mut released = Vec::new();
+    entry.previews.candidates.retain(|candidate| {
+        let Some(prepared) = candidate.prepared.as_ref().filter(|prepared| {
+            candidate.cancelled
+                && prepared.view.is_some()
+                && prepared.presentation.is_none()
+                && !prepared.restore_failed
+        }) else {
+            return true;
+        };
+        if !entry.engine.can_release_parked_preview(candidate.request) {
+            return true;
+        }
+        let Some(detached) = release::release_branch(world, &prepared.pending.branch) else {
+            return true;
+        };
+        // No action or foreground owner changed since the disposal began.
+        assert!(entry.engine.finish_released_preview(candidate.request));
+        forget_shells(world, candidate.request);
+        released.extend(detached);
+        false
+    });
+    if !released.is_empty() {
+        for candidate in &mut entry.previews.candidates {
+            if let Some(prepared) = candidate.prepared.as_mut() {
+                prepared.pending.branch.rebase_parked_mounts(&released);
+            }
+        }
     }
     if let Some(index) = entry
         .previews
