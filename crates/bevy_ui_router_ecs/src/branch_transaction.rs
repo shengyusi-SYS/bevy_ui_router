@@ -3628,20 +3628,10 @@ pub(crate) struct PreparedBranch {
 impl PreparedBranch {
     pub(crate) fn rebase_parked_mounts(
         &mut self,
-        world: &bevy_ecs::world::World,
         removed: &[(bevy_ecs::entity::Entity, bevy_ecs::entity::Entity)],
     ) {
         for frame in &mut self.realized.frames {
-            let slot = frame.mount_binding().slot();
-            let removed: Vec<_> = removed
-                .iter()
-                .filter_map(|(mount, shell)| (*mount == slot).then_some(*shell))
-                .collect();
-            if !removed.is_empty()
-                && let Some(rebase) = frame.prepare_mount_rebase_after_cleanup(world, &removed)
-            {
-                frame.apply_mount_rebase(rebase);
-            }
+            frame.remove_parked_mount_siblings(removed);
         }
     }
     #[cfg(feature = "bsn")]

@@ -2282,6 +2282,14 @@ impl RealizedFrame {
         self.prior_mount_children = prepared.prior_mount_children;
     }
 
+    pub(crate) fn remove_parked_mount_siblings(&mut self, removed: &[(Entity, Entity)]) {
+        let slot = self.mount.slot();
+        // Cleanup reconstructs the original prefix with this shell appended.
+        // Later parked siblings are validated separately in observed order.
+        self.prior_mount_children
+            .retain(|shell| !removed.contains(&(slot, *shell)));
+    }
+
     pub(crate) fn expected_owned_children(&self, parent: Entity) -> Vec<Entity> {
         expected_children(self, parent)
     }

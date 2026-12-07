@@ -292,7 +292,7 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
     );
 
     let mut candidates = Vec::new();
-    for path in ["/child/2", "/child/3"] {
+    for path in ["/child/2", "/child/3", "/child/4", "/child/5"] {
         let request = app
             .world_mut()
             .resource_mut::<RouterNavigation>()
@@ -332,8 +332,7 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
                 .preview_is_visible(router, request)
         );
     }
-    let [(loser, loser_surface, _), (winner, winner_surface, content)] = candidates.as_slice()
-    else {
+    let [losers @ .., (winner, winner_surface, content)] = candidates.as_slice() else {
         unreachable!()
     };
     assert_eq!(
@@ -362,13 +361,10 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
     let engine = &app.world().resource::<RouterNavigation>().entries[0].engine;
     assert_eq!(
         engine.active().location().map(RouteLocation::path),
-        Some("/child/3"),
-        "winner={:?} loser={:?} diagnostics={:?}",
+        Some("/child/5"),
+        "winner={:?} diagnostics={:?}",
         engine
             .request(*winner)
-            .map(|request| request.status().clone()),
-        engine
-            .request(*loser)
             .map(|request| request.status().clone()),
         engine.router_diagnostics()
     );
@@ -377,10 +373,12 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
         engine.request(*winner).unwrap().status(),
         &RequestStatus::Succeeded
     );
-    assert!(
-        matches!(engine.request(*loser).unwrap().status(), RequestStatus::Failed(failure) if failure.kind() == NavigationFailureKind::Cancelled)
-    );
-    assert!(app.world().get_entity(*loser_surface).is_err());
+    for (loser, loser_surface, _) in losers {
+        assert!(
+            matches!(engine.request(*loser).unwrap().status(), RequestStatus::Failed(failure) if failure.kind() == NavigationFailureKind::Cancelled)
+        );
+        assert!(app.world().get_entity(*loser_surface).is_err());
+    }
     assert_eq!(
         app.world().get::<Visibility>(*winner_surface),
         Some(&Visibility::Visible)
@@ -415,7 +413,7 @@ fn adjacent_native_previews_share_a_mount_without_sharing_input_or_history() {
     let engine = &app.world().resource::<RouterNavigation>().entries[0].engine;
     assert_eq!(
         engine.active().location().map(RouteLocation::path),
-        Some("/child/3")
+        Some("/child/5")
     );
     assert_eq!(engine.history().len(), history.entries().len() + 1);
     assert_eq!(

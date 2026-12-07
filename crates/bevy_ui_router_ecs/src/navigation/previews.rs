@@ -417,10 +417,7 @@ fn resolve_ready(world: &mut World, entry: &mut RouterEntry) {
                 .collect();
             for candidate in &mut entry.previews.candidates {
                 if let Some(prepared) = candidate.prepared.as_mut() {
-                    prepared
-                        .pending
-                        .branch
-                        .rebase_parked_mounts(world, &removed);
+                    prepared.pending.branch.rebase_parked_mounts(&removed);
                 }
             }
             entry.pending_failed_branch = Some(PendingFailedBranch {
